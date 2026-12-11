@@ -69,16 +69,20 @@ async function download(url) {
 
 /** The published file, downloaded only if this browser lacks the current version. */
 async function dataset() {
-  const published = await fetch(`https://huggingface.co/api/datasets/${REPOSITORY}`);
+  const published = await fetch(`https://huggingface.co/api/datasets/${REPOSITORY}?blobs=true`);
   if (!published.ok) throw new Error(`Hugging Face answered ${published.status}`);
-  const { sha } = await published.json();
-  const url = `https://huggingface.co/datasets/${REPOSITORY}/resolve/${sha}/${FILENAME}`;
+  const { sha, siblings } = await published.json();
+  const { lfs } = siblings.find((file) => file.rfilename === FILENAME);
+  // The stored copy is named by the hash of its contents, so a commit that
+  // leaves the data alone, such as an edit to the dataset card, costs no download.
+  const name = `${FILENAME}?sha256=${lfs.sha256}`;
   const stored = await caches.open("shgk");
-  if (!(await stored.match(url))) {
+  if (!(await stored.match(name))) {
     for (const outdated of await stored.keys()) await stored.delete(outdated);
-    await stored.put(url, await download(url));
+    const url = `https://huggingface.co/datasets/${REPOSITORY}/resolve/${sha}/${FILENAME}`;
+    await stored.put(name, await download(url));
   }
-  return (await stored.match(url)).blob();
+  return (await stored.match(name)).blob();
 }
 
 async function connect(file) {

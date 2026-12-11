@@ -3,7 +3,7 @@
     uv run publish.py
 
 Each run is one commit on the dataset repository, so a published version can be
-pinned by its revision. The repository is created private if it does not exist.
+pinned by its revision.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ def main() -> int:
     english = counts.get("translated", 0) + counts.get("adapted", 0)
 
     api = HfApi()
-    api.create_repo(REPOSITORY, repo_type="dataset", private=True, exist_ok=True)
+    api.create_repo(REPOSITORY, repo_type="dataset", exist_ok=True)
     commit = api.create_commit(
         REPOSITORY,
         repo_type="dataset",

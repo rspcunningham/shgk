@@ -16,6 +16,9 @@ question has its Russian text and an embedding; some have play statistics and
 some have an English translation. Translation is ongoing, so the English columns
 fill in from one revision to the next while everything else stays fixed.
 
+Browse the questions at <https://rspcunningham.github.io/shgk/>. The code that
+builds this dataset is at <https://github.com/rspcunningham/shgk>.
+
 The corpus keeps only plain, self-contained text questions: reprints are merged
 into one record, and questions with a handout, a host note, media, or a
 non-standard format (duplets, blitzes) are left out.
