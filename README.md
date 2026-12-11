@@ -48,8 +48,9 @@ uv run uvicorn app:app
 uv run pytest
 ```
 
-At startup the app downloads the dataset from Hugging Face and queries the
-Parquet file in place.
+At startup the app copies the columns it serves out of the published Parquet
+file, about 85 MB of its 1.5 GB, and queries that copy in place. It needs no
+volume, is ready in about ten seconds, and runs in about 140 MB of memory.
 
 - `GET /questions/{id}` returns one question, without its embedding.
 - `GET /health` returns the dataset revision being served and its row count.
@@ -59,6 +60,5 @@ Configuration is by environment variable:
 | Variable | Purpose | Default |
 |---|---|---|
 | `HF_TOKEN` | read access to the dataset while it is private | none |
-| `DATA_DIR` | where to keep the one downloaded copy; point it at a volume | Hugging Face's cache |
 | `DATASET_REVISION` | branch, tag or commit of the dataset to serve | `main` |
 | `DATASET_REPOSITORY` | the dataset to serve | `rspcunningham/shgk` |
