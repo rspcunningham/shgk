@@ -78,9 +78,7 @@ def untranslated(
     return [(row[0], Source(*row[1:])) for row in rows]
 
 
-def save(
-    connection: duckdb.DuckDBPyConnection, question_id: int, translation: Translation
-) -> None:
+def save(connection: duckdb.DuckDBPyConnection, question_id: int, translation: Translation) -> None:
     connection.execute(
         """
         UPDATE questions

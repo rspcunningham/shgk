@@ -1,47 +1,64 @@
 # shgk
 
-Ingest, curate, translate and embed a Russian ЧГК question corpus in SQLite.
-
-```sh
-uv sync
-uv run python build.py       # fetch packages and rebuild canonical questions
-uv run python translate.py 100
-uv run python embed.py       # embed all pending canonical questions
-```
-
-Translation and embedding load `OPENAI_API_KEY` from the environment or ignored
-`.env.local` / `.env` files. They run separately from the free corpus build.
-
-Embeddings use OpenAI `text-embedding-3-small` with 1,536 dimensions. The input is
-the original Russian `question`, `answer`, and `explanation`, formatted as:
+A frozen corpus of 380,188 Russian ЧГК questions, translated into English a few
+at a time, published as one dataset, and served over a small API.
 
 ```text
-Вопрос: {question}
-
-Ответ: {answer}
-
-Комментарий: {explanation}
+pipeline/   local: translate more questions, publish the dataset
+web/        deployed: a JSON API over the published dataset
+data/       local only, not in git: the working corpus
 ```
 
-`embed.py` reads `questions_canonical`, including questions without an English
-translation. Each successful batch commits to `embeddings` in
-`data/shgk.sqlite3`. Re-running skips current vectors and resumes missing or stale
-ones. Corpus rebuilds remove embeddings whose three input fields changed or whose
-canonical question disappeared; changes to other fields preserve them.
+The two sides share no code. The published Parquet file is the contract between
+them; its columns are described in `pipeline/dataset_card.md`.
 
-Options: `--limit 100`, `--batch-size 512`, `--workers 4`, `--database PATH`.
-Requests respect both the per-input and aggregate token limits, with SDK retries
-for transient failures. Oversized questions stop the run without truncation.
-On a failed request, successful in-flight batches are saved before the run exits.
-Resuming after an interruption may repeat an API request that completed before
-its database commit.
+## Pipeline
 
-Rows are keyed by `(question_id, model, dimensions)` and include the exact input
-hash, local token count, completion time, and a vector BLOB. Vectors are
-little-endian float32; decode with `shgk.embeddings.decode_vector`, or
-`numpy.frombuffer(blob, dtype='<f4')`. The CLI reports API input-token usage.
-UMAP projection and the viewer are separate future steps.
+The corpus is one DuckDB table, `data/shgk.duckdb`, with one row per question in
+exactly the published shape. Its rows, Russian text, play data and embeddings are
+fixed; only the translation columns change.
 
 ```sh
+cd pipeline
+uv run translate.py 100   # translate 100 more questions, chosen at random
+uv run publish.py         # export to Parquet and push to Hugging Face
 uv run pytest
 ```
+
+`translate.py` reads `OPENAI_API_KEY` from the environment or from `.env.local`
+or `.env` at the repository root. Each result is saved as it arrives, so an
+interrupted run keeps what it finished. A question whose translation fails stays
+untranslated and is drawn again later; one judged untranslatable is left alone
+unless you pass `--retry-untranslatable`.
+
+`publish.py` uses your local Hugging Face login and makes one commit on
+`rspcunningham/shgk` per run.
+
+Translation sits behind one interface, `shgk.translator.Translator`: Russian
+question, answer, explanation and acceptance criteria in; English versions, a
+status and notes out. `shgk.agents` is the current implementation, a writer, a
+critic and a copy editor. To try a different approach, write another class with
+the same `translate` method and hand it to `translate_pending` in `translate.py`.
+
+## Web
+
+```sh
+cd web
+uv run uvicorn app:app
+uv run pytest
+```
+
+At startup the app downloads the dataset from Hugging Face and queries the
+Parquet file in place.
+
+- `GET /questions/{id}` returns one question, without its embedding.
+- `GET /health` returns the dataset revision being served and its row count.
+
+Configuration is by environment variable:
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `HF_TOKEN` | read access to the dataset while it is private | none |
+| `HF_HOME` | where the download is cached; point it at a volume | `~/.cache/huggingface` |
+| `DATASET_REVISION` | branch, tag or commit of the dataset to serve | `main` |
+| `DATASET_REPOSITORY` | the dataset to serve | `rspcunningham/shgk` |

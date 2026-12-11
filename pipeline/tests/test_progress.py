@@ -24,7 +24,7 @@ def test_a_terminal_is_rewritten_in_place() -> None:
     progress(2, 10)
     output = stream.getvalue()
     assert output.count("\r") == 2
-    assert "\n" not in output          # one line, rewritten
+    assert "\n" not in output  # one line, rewritten
     assert "packages: 2/10" in output
 
 
@@ -41,8 +41,8 @@ def test_a_pipe_gets_whole_lines_and_no_carriage_returns() -> None:
 def test_updates_are_throttled_but_completion_always_shows() -> None:
     stream = FakeTTY()
     progress = Progress("packages", stream=stream, min_interval=3600)
-    progress(1, 10)   # first call renders
-    progress(2, 10)   # throttled away
+    progress(1, 10)  # first call renders
+    progress(2, 10)  # throttled away
     progress(10, 10)  # done: always rendered, however recently we drew
     assert "packages: 2/10" not in stream.getvalue()
     assert "packages: 10/10" in stream.getvalue()
@@ -51,7 +51,7 @@ def test_updates_are_throttled_but_completion_always_shows() -> None:
 def test_report_carries_percent_rate_and_estimate() -> None:
     stream = FakeTTY()
     progress = Progress("questions", stream=stream, min_interval=0)
-    progress.started_at -= 10.0       # pretend ten seconds have passed
+    progress.started_at -= 10.0  # pretend ten seconds have passed
     progress(5, 100, "translated")
     line = stream.getvalue()
     assert "questions: 5/100" in line

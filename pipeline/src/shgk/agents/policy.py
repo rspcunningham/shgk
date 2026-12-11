@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-TRANSLATION_POLICY_VERSION = 6
+TRANSLATION_POLICY_VERSION = 7
 
 TRANSLATION_CONSTITUTION = """
 Preserve the original path from clues to answer. Repair language-dependent
@@ -54,7 +54,7 @@ Usually untranslatable:
 - The English text is readable but no longer gives a fair route to the answer.
 - Solving requires directly inspecting, reading, hearing, or manipulating an
   image, object, sound, inscription, or handout whose needed evidence is absent
-  from the supplied question and handout text. Merely describing an object in a
+  from the supplied question text. Merely describing an object in a
   self-contained literary or factual clue does not make it a missing artifact.
 
 Audit every reference to a presented item. Phrases such as “this,” “these,” “here

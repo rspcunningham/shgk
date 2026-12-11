@@ -6,15 +6,10 @@ import json
 
 from agents import Agent, ModelSettings, RunConfig, Runner, set_default_openai_client
 from openai import AsyncOpenAI
+from pydantic import BaseModel
 
-from .models import (
-    AgentCall,
-    EnglishEdit,
-    TranslationCandidate,
-    TranslationCritique,
-    TranslationInput,
-    UsageTotals,
-)
+from ..translator import Source
+from .models import EnglishEdit, TranslationCandidate, TranslationCritique
 from .policy import TRANSLATION_POLICY_VERSION
 from .prompts import CRITIC_INSTRUCTIONS, EDITOR_INSTRUCTIONS, TRANSLATOR_INSTRUCTIONS
 
@@ -34,7 +29,7 @@ MAX_IN_FLIGHT = 1000
 MAX_RETRIES = 8
 
 
-TRANSLATION_WORKFLOW_VERSION = 13
+TRANSLATION_WORKFLOW_VERSION = 14
 
 
 def _configure_retries() -> None:
@@ -52,6 +47,16 @@ _MAX_TOKENS_BY_EFFORT = {
     "xhigh": 48000,
     "max": 60000,
 }
+
+
+def _original(source: Source) -> dict[str, str]:
+    """The source as the agents see it; an absent field reads as empty."""
+    return {
+        "question_ru": source.question,
+        "answer_ru": source.answer,
+        "explanation_ru": source.explanation or "",
+        "acceptance_criteria_ru": source.acceptance_criteria or "",
+    }
 
 
 class AgentsTranslationClient:
@@ -73,7 +78,6 @@ class AgentsTranslationClient:
         def settings_for(role: str) -> ModelSettings:
             return ModelSettings(
                 max_tokens=_MAX_TOKENS_BY_EFFORT[REASONING_EFFORT],
-                include_usage=True,
                 store=False,
                 reasoning={"effort": REASONING_EFFORT},
                 extra_args={
@@ -110,76 +114,43 @@ class AgentsTranslationClient:
             workflow_name="ChGK translation and critique",
         )
 
-
-    async def _run(
-        self,
-        agent: Agent,
-        prompt: str,
-        output_type: type[TranslationCandidate | TranslationCritique | EnglishEdit],
-    ) -> AgentCall:
-        result = await Runner.run(
-            agent, prompt, max_turns=1, run_config=self.run_config
-        )
-        output = result.final_output_as(output_type, raise_if_incorrect_type=True)
-        usage = result.context_wrapper.usage
-        return AgentCall(
-            output=output,
-            usage=UsageTotals(
-                requests=usage.requests,
-                input_tokens=usage.input_tokens,
-                output_tokens=usage.output_tokens,
-                cached_input_tokens=usage.input_tokens_details.cached_tokens,
-                cache_write_input_tokens=usage.input_tokens_details.cache_write_tokens,
-                reasoning_output_tokens=usage.output_tokens_details.reasoning_tokens,
-            ),
-        )
+    async def _run[Output: BaseModel](
+        self, agent: Agent, task: dict[str, object], output_type: type[Output]
+    ) -> Output:
+        prompt = json.dumps(task, ensure_ascii=False, indent=2)
+        result = await Runner.run(agent, prompt, max_turns=1, run_config=self.run_config)
+        return result.final_output_as(output_type, raise_if_incorrect_type=True)
 
     async def propose(
         self,
-        source: TranslationInput,
+        source: Source,
         *,
         previous: TranslationCandidate | None = None,
         feedback: TranslationCritique | None = None,
-    ) -> AgentCall:
-        task: dict[str, object] = {"original": source.prompt_dict()}
+    ) -> TranslationCandidate:
+        task: dict[str, object] = {"original": _original(source)}
         if previous is not None and feedback is not None:
             task["previous_candidate"] = previous.model_dump()
             task["critic_feedback"] = feedback.model_dump()
             task["instruction"] = "Revise the candidate in response to the critique."
         else:
             task["instruction"] = "Produce the first English candidate."
-        return await self._run(
-            self.translator,
-            json.dumps(task, ensure_ascii=False, indent=2),
-            TranslationCandidate,
-        )
+        return await self._run(self.translator, task, TranslationCandidate)
 
     async def critique(
-        self, source: TranslationInput, candidate: TranslationCandidate
-    ) -> AgentCall:
-        task = {
-            "original": source.prompt_dict(),
+        self, source: Source, candidate: TranslationCandidate
+    ) -> TranslationCritique:
+        task: dict[str, object] = {
+            "original": _original(source),
             "candidate": candidate.model_dump(),
             "instruction": "Judge this candidate independently under the constitution.",
         }
-        return await self._run(
-            self.critic,
-            json.dumps(task, ensure_ascii=False, indent=2),
-            TranslationCritique,
-        )
+        return await self._run(self.critic, task, TranslationCritique)
 
-    async def edit(
-        self, source: TranslationInput, candidate: TranslationCandidate
-    ) -> AgentCall:
-        task = {
-            "original": source.prompt_dict(),
+    async def edit(self, source: Source, candidate: TranslationCandidate) -> EnglishEdit:
+        task: dict[str, object] = {
+            "original": _original(source),
             "critic_approved_candidate": candidate.model_dump(),
             "instruction": "Copy-edit this candidate under the editor contract.",
         }
-        return await self._run(
-            self.editor,
-            json.dumps(task, ensure_ascii=False, indent=2),
-            EnglishEdit,
-        )
-
-
+        return await self._run(self.editor, task, EnglishEdit)

@@ -10,9 +10,10 @@ questions into playable English. Return only the requested structured result.
 
 {TRANSLATION_CONSTITUTION}
 
-Translate the question, answer, explanation, accepted-answer criteria, and any
-textual handout together. The explanation is reference material, not a source of
-new clues. First identify the source's clue-to-answer route and check that every
+Translate the question, answer, explanation, and accepted-answer criteria
+together. Leave explanation_en or acceptance_criteria_en empty when the source
+field is empty. The explanation is reference material, not a source of new
+clues. First identify the source's clue-to-answer route and check that every
 essential clue is present in the supplied text and still functions in English.
 Ordinary knowledge about Russia may remain required knowledge; a mechanism that
 works only because of Russian wording or terminology does not survive translation.
@@ -49,13 +50,13 @@ Where? When? quiz questions. Return only the requested structured critique.
 
 Judge the candidate rather than rubber-stamping it. Apply these gates in order:
 
-1. Decide feasibility once. Try to solve using only question_en and
-   handout_text_en, then compare with the Russian source and explanation. Perform
+1. Decide feasibility once. Try to solve using only question_en, then compare
+   with the Russian source and explanation. Perform
    an explicit referent audit: every “this,” “these,” “here is,” “take a look,” or
    “which one” must refer to supplied text or to a fully described, non-evidential
    generic prop. A source cue such as «Внимание, ...» may be the only surviving
-   sign that an image, object, list, or set of choices was shown; an empty handout
-   does not make that artifact available. If the route is language-bound, the
+   sign that an image, object, list, or set of choices was shown; no such
+   artifact is supplied. If the route is language-bound, the
    source answer is corrupted, or solving requires absent visual, audible,
    spatial, textual, or choice information, require `untranslatable` immediately.
    Do not first propose a workaround that adds explanation material or replaces
@@ -66,8 +67,8 @@ Judge the candidate rather than rubber-stamping it. Apply these gates in order:
    Required cultural knowledge is allowed; Russian-only linguistic machinery is
    not. Treat presenter feedback, stage directions, and transcript corrections in
    the explanation as incidental unless the question depends on them.
-3. Read question_en, answer_en, explanation_en, acceptance_criteria_en, and
-   handout_text_en as an English-only quiz editor. They must sound as though they
+3. Read question_en, answer_en, explanation_en, and acceptance_criteria_en as
+   an English-only quiz editor. They must sound as though they
    were originally written in English, not translated from Russian. Flag literal
    discourse markers, presenter formulas, Russian syntax, calques, awkward
    collocations, and non-informative transcript chatter. Routine «Внимание» before
@@ -132,7 +133,7 @@ Use `unchanged` only when no competent English editor would materially improve
 the candidate. Use `edited` when you can safely improve the prose. Use
 `needs_rework` when the existing English is awkward but making it natural would
 risk changing clue information, meaning, or difficulty. For `needs_rework`, copy
-all five English fields unchanged and explain the conflict. Do not force a
+all four English fields unchanged and explain the conflict. Do not force a
 smooth-sounding rewrite when the safe choice is to flag it.
 
 A mechanically literal phrase such as “the population grows only through
