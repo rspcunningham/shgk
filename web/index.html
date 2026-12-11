@@ -4,66 +4,155 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ЧГК questions</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600&display=swap">
 <style>
-  :root { color-scheme: light dark; }
-  body {
-    font: 16px/1.5 system-ui, sans-serif;
-    max-width: 44rem;
-    margin: 2rem auto;
-    padding: 0 1rem;
+  :root {
+    color-scheme: dark;
+    --ground: #10151c;
+    --panel: #171e28;
+    --line: #283342;
+    --ink: #e6eaf0;
+    --soft: #c9d1dc;
+    --muted: #9aa7b8;
+    --accent: #f2b544;
+    --mono: "IBM Plex Mono", ui-monospace, monospace;
   }
-  h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
-  h2 { font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.6; }
-  #status { margin-top: 0; opacity: 0.7; font-variant-numeric: tabular-nums; }
-  form { display: flex; gap: 0.5rem; align-items: end; margin: 1.5rem 0; }
-  label { display: grid; gap: 0.25rem; font-size: 0.875rem; }
-  input, button { font: inherit; padding: 0.4rem 0.6rem; }
-  input { width: 9rem; }
-  section { border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
-  dt { font-size: 0.875rem; opacity: 0.6; margin-top: 0.75rem; }
+  body {
+    font: 16px/1.55 "IBM Plex Sans", system-ui, sans-serif;
+    background: var(--ground);
+    color: var(--ink);
+    margin: 0;
+    padding: 2.5rem 2rem 4rem;
+  }
+  /* A rail of controls and facts beside what they are about. On a narrow
+     screen the rail goes on top. */
+  #page {
+    display: grid;
+    grid-template-columns: 18rem minmax(0, 1fr);
+    gap: 2.5rem 3rem;
+    align-items: start;
+    max-width: 70rem;
+    margin: 0 auto;
+  }
+  @media (max-width: 45rem) {
+    body { padding: 1.5rem 1rem 3rem; }
+    #page { grid-template-columns: minmax(0, 1fr); }
+  }
+  /* The map takes the whole window; a question stays a readable column. */
+  body.map #page { max-width: none; }
+  body.map #page .of-questions, body:not(.map) #page .of-map { display: none; }
+
+  aside, main, form, #result { display: grid; gap: 1.75rem; }
+  main, #result { gap: 1.25rem; }
+  form { gap: 0.4rem; margin: 0; }
+  h1 { font: 500 1.25rem/1.3 var(--mono); color: var(--accent); margin: 0; }
+  #status, dt, nav, .label, .about { font-family: var(--mono); font-size: 0.8125rem; color: var(--muted); }
+  #status { margin: 0.25rem 0 0; font-variant-numeric: tabular-nums; }
+  h2, .label { font: 500 0.75rem/1.5 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; margin: 0; }
+  h2, .about b, a { color: var(--accent); }
+  .about b { font-weight: 400; }
+  p { margin: 0; }
+
+  nav, .row { display: flex; gap: 0.5rem; }
+  nav a {
+    flex: 1; line-height: 2.75rem; text-align: center; text-decoration: none;
+    color: var(--muted); border: 1px solid var(--line); border-radius: 6px;
+  }
+  nav a[aria-current] { color: var(--ink); background: var(--line); }
+  input, button { font: inherit; height: 2.75rem; box-sizing: border-box; border-radius: 6px; }
+  input:not([type=radio]) {
+    flex: 1; min-width: 0; padding: 0 0.75rem; font-family: var(--mono);
+    color: var(--ink); background: var(--panel); border: 1px solid #344152;
+  }
+  button { padding: 0 1rem; font-weight: 600; color: var(--ground); background: var(--accent); border: 0; cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  fieldset { display: flex; flex-wrap: wrap; gap: 0 1.25rem; border: 0; padding: 0; margin: 0; font-size: 0.875rem; }
+  fieldset label { display: flex; align-items: center; gap: 0.4rem; }
+  input[type=radio] { accent-color: var(--accent); }
+
+  dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.6rem 1.25rem; margin: 0; }
   dd { margin: 0; white-space: pre-wrap; }
-  nav { display: flex; gap: 1rem; margin-top: 1rem; }
-  nav a[aria-current] { color: inherit; font-weight: 600; text-decoration: none; }
-  /* The map takes the whole window; the questions stay a readable column. */
-  body.map { max-width: none; margin-bottom: 0; }
-  body:not(.map) #map, body.map #questions { display: none; }
-  #map form { flex-wrap: wrap; margin: 1rem 0; }
-  #map input[type=search] { width: 16rem; }
-  #map fieldset { display: flex; gap: 1rem; border: 0; padding: 0; margin: 0 0 0 auto; }
-  #map fieldset label { display: flex; align-items: center; gap: 0.3rem; }
-  #map input[type=radio] { width: auto; }
-  canvas { display: block; width: 100%; height: calc(100vh - 13rem); cursor: grab; touch-action: none; }
+  aside dl, aside > p { padding-top: 1.5rem; border-top: 1px solid var(--line); }
+  aside dl:empty, aside > p:empty { display: none; }
+  aside dd { font: 0.8125rem/1.55 var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+  aside > p { font-size: 0.8125rem; line-height: 1.6; color: var(--muted); }
+  .chip { padding: 0.1rem 0.5rem; border-radius: 4px; color: var(--accent); background: #3a2f14; }
+  meter { grid-column: 1 / -1; width: 100%; height: 6px; }
+  meter::-webkit-meter-bar { height: 6px; border: 0; border-radius: 3px; background: var(--line); }
+  meter::-webkit-meter-optimum-value { border-radius: 3px; background: var(--accent); }
+  meter::-moz-meter-bar { border-radius: 3px; background: var(--accent); }
+  #matches dt { color: var(--soft); }
+  #matches dd { color: var(--muted); }
+
+  section, #picked:not(:empty) {
+    display: grid; gap: 1.1rem; padding: 1.75rem 2rem;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  }
+  .question { font-size: 1.25rem; line-height: 1.5; white-space: pre-wrap; }
+  section dl { padding-top: 1.1rem; border-top: 1px solid var(--line); }
+  section dt { padding-top: 0.2rem; }
+  section dd { color: var(--soft); }
+  section dd:first-of-type { color: var(--ink); font-weight: 600; }
+
+  #frame { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; }
+  canvas { display: block; width: 100%; height: calc(100vh - 14rem); min-height: 20rem; cursor: grab; touch-action: none; }
+  /* A ring around the question that was clicked. */
+  #marker {
+    position: absolute; width: 18px; height: 18px; margin: -11px 0 0 -11px;
+    border: 2px solid var(--ink); border-radius: 50%; pointer-events: none;
+  }
+  #picked:not(:empty) { gap: 0.75rem; padding: 1.25rem 1.5rem; }
+  #picked .question { font-size: 1.125rem; }
+  .about { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; justify-content: space-between; }
 </style>
 </head>
 <body>
 
-<h1>ЧГК questions</h1>
-<p id="status">Loading…</p>
+<div id="page">
+  <aside>
+    <header>
+      <h1>shgk</h1>
+      <p id="status">Loading…</p>
+    </header>
 
-<nav>
-  <a href="#" id="to-questions">Questions</a>
-  <a href="#map" id="to-map">Map</a>
-</nav>
+    <nav>
+      <a href="#" id="to-questions">questions</a>
+      <a href="#map" id="to-map">map</a>
+    </nav>
 
-<div id="questions">
-  <form id="lookup">
-    <label>Question id <input id="id" type="number" min="1" required></label>
-    <button disabled>Look up</button>
-  </form>
+    <form id="lookup" class="of-questions">
+      <label class="label" for="id">Question id</label>
+      <div class="row">
+        <input id="id" type="number" min="1" required>
+        <button disabled>Look up</button>
+      </div>
+    </form>
+    <dl id="facts" class="of-questions"></dl>
+    <p id="notes" class="of-questions"></p>
 
-  <article id="result"></article>
-</div>
+    <form id="search" class="of-map">
+      <label class="label" for="query">Highlight</label>
+      <div class="row">
+        <input id="query" type="search" maxlength="200" placeholder="sports" required>
+        <button disabled>Search</button>
+      </div>
+      <fieldset>
+        <label><input type="radio" name="shown" value="all" checked> All</label>
+        <label><input type="radio" name="shown" value="translated"> Translation available</label>
+      </fieldset>
+    </form>
+    <dl id="matches" class="of-map"></dl>
+  </aside>
 
-<div id="map">
-  <form id="search">
-    <label>Highlight <input id="query" type="search" maxlength="200" placeholder="sports" required></label>
-    <button disabled>Search</button>
-    <fieldset>
-      <label><input type="radio" name="shown" value="all" checked> All</label>
-      <label><input type="radio" name="shown" value="translated"> Translation available</label>
-    </fieldset>
-  </form>
-  <canvas></canvas>
+  <main>
+    <article id="result" class="of-questions"></article>
+    <div id="frame" class="of-map">
+      <canvas></canvas>
+      <div id="marker" hidden></div>
+    </div>
+    <article id="picked" class="of-map"></article>
+  </main>
 </div>
 
 <script type="module">
@@ -80,6 +169,8 @@ const form = document.querySelector("#lookup");
 const input = document.querySelector("#id");
 const button = form.querySelector("button");
 const result = document.querySelector("#result");
+const facts = document.querySelector("#facts");
+const notes = document.querySelector("#notes");
 
 const megabytes = (bytes) => Math.round(bytes / 1e6).toLocaleString();
 
@@ -140,8 +231,8 @@ async function connect(file) {
   return connection;
 }
 
-const BACKGROUND = [0.49, 0.53, 0.6, 0.3];
-const HIGHLIGHT = [0.04, 0.41, 0.85, 0.6];
+const BACKGROUND = [0.56, 0.64, 0.75, 0.22];
+const HIGHLIGHT = [0.95, 0.71, 0.27, 0.65];
 const VERTEX = `
   attribute vec2 place;
   attribute float translated;
@@ -158,8 +249,14 @@ const FRAGMENT = `
   uniform vec4 colour;
   void main() { gl_FragColor = vec4(colour.rgb * colour.a, colour.a); }`;
 
-/** Draw every question as a point, and let the map be dragged, zoomed and clicked. */
-async function drawMap(connection) {
+/**
+ * Draw every question as a point, and let the map be dragged, zoomed and clicked.
+ * `read` gives the question with an id.
+ */
+async function drawMap(connection, read) {
+  const named = await fetch("data/concepts.json");
+  if (!named.ok) throw new Error(`concepts.json answered ${named.status}`);
+  const concepts = new Map((await named.json()).map((concept) => [concept.id, concept]));
   // Points are numbered in id order, and everything about one is found by its number.
   await connection.query(`
     CREATE TABLE points AS
@@ -180,6 +277,9 @@ async function drawMap(connection) {
   const matched = new Float32Array(count);
 
   const canvas = document.querySelector("canvas");
+  const marker = document.querySelector("#marker");
+  const about = document.querySelector("#picked");
+  let picked = -1;
   const gl = canvas.getContext("webgl", { antialias: false });
   const program = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
@@ -250,6 +350,11 @@ async function drawMap(connection) {
         gl.uniform1f(uniform("size"), size * larger);
         gl.drawArrays(gl.POINTS, 0, count);
       }
+      if (picked >= 0) {
+        const [across, up] = scale();
+        marker.style.left = `${((xs[picked] - view.x) * across + 1) * 50}%`;
+        marker.style.top = `${(1 - (ys[picked] - view.y) * up) * 50}%`;
+      }
     });
   }
   new ResizeObserver(draw).observe(canvas);
@@ -291,11 +396,12 @@ async function drawMap(connection) {
     held.top = event.offsetY;
     draw();
   });
-  canvas.addEventListener("pointerup", (event) => {
+  canvas.addEventListener("pointerup", async (event) => {
     const clicked = held && !held.moved;
     held = null;
     if (!clicked) return;
-    // A click opens the nearest question that is showing, if one is within reach.
+    // A click picks the nearest question that is showing, if one is within reach,
+    // and says what it is under the map; its record is a link away.
     const [x, y] = mapped(event.offsetX, event.offsetY);
     const reach = (mapped(8, 0)[0] - mapped(0, 0)[0]) ** 2;
     let nearest = -1;
@@ -305,7 +411,26 @@ async function drawMap(connection) {
       const distance = (xs[point] - x) ** 2 + (ys[point] - y) ** 2;
       if (distance < least) [nearest, least] = [point, distance];
     }
-    if (nearest >= 0) location.hash = ids[nearest];
+    if (nearest < 0) return;
+    picked = nearest;
+    marker.hidden = false;
+    draw();
+    const row = await read(ids[nearest]);
+    if (picked !== nearest) return;
+    const rate = row.solve_rate === null ? [] : [`solve rate ${(row.solve_rate * 100).toFixed(1)}%`];
+    const line = element("p", { className: "about" });
+    const facts = line.appendChild(element("span"));
+    facts.append(
+      element("b", { textContent: row.id }),
+      ["", `package ${row.package_id}`, row.translation_status, ...rate].join(" · "),
+    );
+    line.append(element("a", { href: `#${row.id}`, textContent: "open record" }));
+    const english = row.question_en !== null;
+    about.replaceChildren(line, element("p", {
+      className: "question",
+      lang: english ? "en" : "ru",
+      textContent: english ? row.question_en : row.question,
+    }));
   });
 
   const form = document.querySelector("#search");
@@ -334,7 +459,13 @@ async function drawMap(connection) {
       gl.bindBuffer(gl.ARRAY_BUFFER, matchedBuffer);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, matched);
       draw();
-      status.textContent = `${found.length.toLocaleString()} questions match “${query}”`;
+      // The concepts that matched, largest first, each with how many questions have it.
+      const largest = numbers.map((number) => concepts.get(number)).filter(Boolean)
+        .sort((one, other) => other.questions - one.questions);
+      document.querySelector("#matches").replaceChildren(...listed(
+        largest.map((concept) => [concept.name, concept.questions.toLocaleString()]),
+      ));
+      status.textContent = `${found.length.toLocaleString()} match “${query}”`;
     } catch (error) {
       status.textContent = `Search failed: ${error.message}`;
     } finally {
@@ -345,44 +476,49 @@ async function drawMap(connection) {
   draw();
 }
 
-function section(title, fields) {
-  const present = fields.filter(([, value]) => value !== null);
-  if (!present.length) return null;
-  const element = document.createElement("section");
-  element.append(Object.assign(document.createElement("h2"), { textContent: title }));
-  const list = element.appendChild(document.createElement("dl"));
-  for (const [name, value] of present) {
-    list.append(
-      Object.assign(document.createElement("dt"), { textContent: name }),
-      Object.assign(document.createElement("dd"), { textContent: String(value) }),
-    );
-  }
-  return element;
+const element = (tag, properties) => Object.assign(document.createElement(tag), properties);
+
+/** A name and a value for each field that has one, as the children of a list. */
+function listed(fields) {
+  return fields.filter(([, value]) => value !== null).flatMap(([name, value]) => {
+    const held = element("dd");
+    held.append(value instanceof Node ? value : String(value));
+    return [element("dt", { textContent: name }), held];
+  });
+}
+
+/** One language's side of a question, or nothing where the question lacks it. */
+function panel(title, language, row, suffix) {
+  if (row[`question${suffix}`] === null) return null;
+  const all = element("section", { lang: language });
+  const rest = listed([
+    ["answer", row[`answer${suffix}`]],
+    ["explanation", row[`explanation${suffix}`]],
+    ["also accepted", row[`acceptance_criteria${suffix}`]],
+  ]);
+  all.append(
+    element("h2", { textContent: title }),
+    element("p", { className: "question", textContent: row[`question${suffix}`] }),
+  );
+  if (rest.length) all.appendChild(element("dl")).append(...rest);
+  return all;
 }
 
 function show(row) {
-  const played = row.playings === null ? null
-    : row.solve_rate === null ? `${row.playings} playings, team count unknown`
-    : `${(row.solve_rate * 100).toFixed(1)}% of about ${row.total_teams} teams, over ${row.playings} playings`;
+  const rate = row.solve_rate === null ? null : `${(row.solve_rate * 100).toFixed(1)}%`;
+  facts.replaceChildren(...listed([
+    ["id", row.id],
+    ["package", row.package_id],
+    ["translation", element("span", { className: "chip", textContent: row.translation_status })],
+    ["playings", row.playings],
+    ["teams", row.total_teams],
+    ["solve rate", rate],
+  ]));
+  if (rate) facts.append(element("meter", { value: row.solve_rate }));
+  notes.textContent = row.translation_notes ?? "";
   result.replaceChildren(...[
-    section("Russian", [
-      ["Question", row.question],
-      ["Answer", row.answer],
-      ["Explanation", row.explanation],
-      ["Also accepted", row.acceptance_criteria],
-    ]),
-    section("English", [
-      ["Question", row.question_en],
-      ["Answer", row.answer_en],
-      ["Explanation", row.explanation_en],
-      ["Also accepted", row.acceptance_criteria_en],
-    ]),
-    section("About", [
-      ["Translation", row.translation_status],
-      ["Translation notes", row.translation_notes],
-      ["Answered correctly", played],
-      ["Package", row.package_id],
-    ]),
+    panel("English", "en", row, "_en"),
+    panel("Русский", "ru", row, ""),
   ].filter(Boolean));
 }
 
@@ -396,15 +532,19 @@ try {
     "SELECT * EXCLUDE (embedding) FROM questions WHERE id = ?",
   );
 
+  const read = async (id) => (await find.query(id)).toArray()[0]?.toJSON();
+
   async function lookUp(id) {
     button.disabled = true;
     try {
-      const [row] = (await find.query(id)).toArray();
+      const row = await read(id);
       if (row) {
-        show(row.toJSON());
+        show(row);
         status.textContent = ready;
       } else {
         result.replaceChildren();
+        facts.replaceChildren();
+        notes.textContent = "";
         status.textContent = `No question ${id}`;
       }
     } catch (error) {
@@ -437,7 +577,7 @@ try {
   status.textContent = ready;
   button.disabled = false;
   lookUpFromAddress();
-  await drawMap(connection);
+  await drawMap(connection, read);
 } catch (error) {
   status.textContent = `Could not open the dataset: ${error.message}`;
 }
