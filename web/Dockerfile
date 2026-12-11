@@ -8,6 +8,6 @@ RUN uv sync --frozen --no-dev
 
 COPY app.py ./
 
-# The dataset is fetched at startup into HF_HOME; mount a volume there to keep
+# The dataset is fetched at startup into DATA_DIR; mount a volume there to keep
 # it from one deploy to the next.
 CMD ["sh", "-c", "exec .venv/bin/uvicorn app:app --host 0.0.0.0 --port ${PORT:-8000}"]

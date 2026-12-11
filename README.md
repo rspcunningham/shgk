@@ -59,6 +59,6 @@ Configuration is by environment variable:
 | Variable | Purpose | Default |
 |---|---|---|
 | `HF_TOKEN` | read access to the dataset while it is private | none |
-| `HF_HOME` | where the download is cached; point it at a volume | `~/.cache/huggingface` |
+| `DATA_DIR` | where to keep the one downloaded copy; point it at a volume | Hugging Face's cache |
 | `DATASET_REVISION` | branch, tag or commit of the dataset to serve | `main` |
 | `DATASET_REPOSITORY` | the dataset to serve | `rspcunningham/shgk` |

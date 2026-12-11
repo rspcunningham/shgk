@@ -2,8 +2,7 @@
 
 At startup the app fetches one revision of the dataset from Hugging Face, and
 DuckDB then queries the Parquet file in place, so nothing large is held in
-memory. Hugging Face's own cache decides where the file lives (``HF_HOME``) and
-supplies the credentials for a private repository (``HF_TOKEN``).
+memory. ``HF_TOKEN`` supplies the credentials for a private repository.
 """
 
 from __future__ import annotations
@@ -22,6 +21,9 @@ from pydantic import BaseModel
 REPOSITORY = os.environ.get("DATASET_REPOSITORY", "rspcunningham/shgk")
 REVISION = os.environ.get("DATASET_REVISION", "main")
 FILENAME = "questions.parquet"
+# Where to keep the one copy of the dataset, replaced when the revision moves.
+# Left unset, Hugging Face's own cache is used, which keeps every revision.
+DATA_DIR = os.environ.get("DATA_DIR")
 
 
 class Question(BaseModel):
@@ -53,7 +55,9 @@ def download() -> tuple[Path, str]:
     commit = HfApi().dataset_info(REPOSITORY, revision=REVISION).sha
     if commit is None:
         raise RuntimeError(f"{REPOSITORY} has no revision {REVISION}")
-    path = hf_hub_download(REPOSITORY, FILENAME, repo_type="dataset", revision=commit)
+    path = hf_hub_download(
+        REPOSITORY, FILENAME, repo_type="dataset", revision=commit, local_dir=DATA_DIR
+    )
     return Path(path), commit
 
 
