@@ -6,7 +6,8 @@ __pycache__/
 .venv/
 .env
 .env.local
-data/
+/data/
 runs/
 *.egg-info/
 .coverage
+.vercel

@@ -4,7 +4,7 @@
 translated into English a few at a time.
 
 - Dataset: <https://huggingface.co/datasets/rspcunningham/shgk>
-- Explorer: <https://rspcunningham.github.io/shgk/>
+- Explorer: <https://shgk-six.vercel.app>
 
 ## Pipeline
 
@@ -24,14 +24,43 @@ uv run pytest
 To translate another way, implement `shgk.translator.Translator` and pass it to
 `translate_pending` in `translate.py`.
 
-## Web
+## Analysis
 
-`web/index.html` is the whole site. It downloads the dataset into the browser
-once and queries it there with DuckDB. A push to `master` publishes it.
+Views derived from the published dataset: a dictionary of concepts and a map.
+It reads the dataset from Hugging Face and never writes to the corpus. What the
+web page shows goes into `web/data/`.
 
 ```sh
-python3 -m http.server --directory web
+cd analysis
+uv run train.py     # learn the concepts and which ones each question has
+uv run label.py     # name each concept
+uv run project.py   # place every question on the map
+uv run plot.py      # draw the map with chosen concepts coloured
+uv run plot.py "sports"   # or with the concepts a model picks for those words
+uv run pytest
 ```
+
+Each step reads what the ones before it wrote. `label.py` needs
+`OPENAI_API_KEY`; `plot.py` with words needs `OPENROUTER_API_KEY`. The settings for each step are constants at the top of its
+script; `plot.py` writes `data/map.png`.
+
+## Web
+
+`web/index.html` is the whole page. It downloads the dataset into the browser
+once and queries it there with DuckDB. Its second tab is the map: type words
+and the questions with matching concepts light up. `web/api/search.js` is the
+one thing that runs on a server; it asks a model on OpenRouter which concepts
+match, so that the key stays off the page.
+
+Vercel hosts it, with `web` as the project's root directory and
+`OPENROUTER_API_KEY` in its environment. A push to `master` publishes it.
+
+```sh
+npx vercel dev      # the page and the search, at http://localhost:3000
+web/serve.sh        # the page alone, reloading on every change
+```
+
+`vercel dev` reads the key from the shell's environment.
 
 ## Todo
 
