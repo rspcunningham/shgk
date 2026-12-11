@@ -2,9 +2,9 @@
 
 Stages 2 and 3 are pure functions of stored text and rebuild in seconds, so
 they run unconditionally. Translation is not here: it costs money per question
-and is driven separately. What the build does do to stage 4 is drop any
-translation whose canonical record no longer exists as translated, so the
-stages stay strictly derived from one another.
+and is driven separately. Embedding also runs separately, directly from the
+canonical table. The build drops translations and embeddings whose source no
+longer matches, keeping both outputs derived from current canonical records.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import db
 from .curation import rebuild_canonical, rebuild_exclusions
+from .embeddings import prune_embeddings
 from .http import Fetcher
 from .ingest import ingest
 from .progress import Reporter
@@ -44,6 +45,7 @@ class BuildReport:
     exclusions: dict[str, int] = field(default_factory=dict)
     canonical: dict[str, int] = field(default_factory=dict)
     translations_dropped: int = 0
+    embeddings_dropped: int = 0
     stats: CorpusStats = field(default_factory=CorpusStats)
 
 
@@ -84,6 +86,7 @@ def build(
         report.exclusions = rebuild_exclusions(connection)
         report.canonical = rebuild_canonical(connection)
         report.translations_dropped = prune_translations(connection)
+        report.embeddings_dropped = prune_embeddings(connection)
         connection.commit()
         report.stats = stats(connection)
     return report

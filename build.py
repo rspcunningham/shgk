@@ -57,6 +57,7 @@ def report(built: corpus.BuildReport) -> None:
     row("merged from reprints", built.canonical["merged"])
     row("reprints folded in", built.canonical["reprints"])
     row("translations dropped", built.translations_dropped)
+    row("embeddings dropped", built.embeddings_dropped)
 
     print("corpus")
     row("questions", built.stats.questions)
