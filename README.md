@@ -1,11 +1,11 @@
 # shgk
 
 A frozen corpus of 380,188 Russian ЧГК questions, translated into English a few
-at a time, published as one dataset, and served over a small API.
+at a time, published as one dataset, and explored on a static web page.
 
 ```text
 pipeline/   local: translate more questions, publish the dataset
-web/        deployed: a JSON API over the published dataset
+web/        one static page that queries the published dataset in the browser
 data/       local only, not in git: the working corpus
 ```
 
@@ -43,14 +43,17 @@ the same `translate` method and hand it to `translate_pending` in `translate.py`
 ## Web
 
 ```sh
-cd web
-uv run uvicorn app:app
-uv run pytest
+python3 -m http.server --directory web
 ```
 
-At startup the app downloads the published Parquet file from Hugging Face and
-queries it where it sits. While the dataset is private it needs `HF_TOKEN` set
-to a token that can read it.
+Then open <http://localhost:8000>. The page is one file, `web/index.html`, with
+no build step and no server behind it.
 
-- `GET /questions/{id}` returns one question, without its embedding.
-- `GET /health` returns the dataset revision being served and its row count.
+On the first visit it downloads the whole published Parquet file, 1.5 GB, from
+Hugging Face and keeps it in the browser's storage. DuckDB, running in the page,
+then queries that stored file, so every later query and every later visit is
+local. When a new version of the dataset is published, the next visit downloads
+it and discards the old one.
+
+For now the page looks up one question by its id; `#123` in the address opens
+question 123.

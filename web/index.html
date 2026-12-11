@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ЧГК questions</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    font: 16px/1.5 system-ui, sans-serif;
+    max-width: 44rem;
+    margin: 2rem auto;
+    padding: 0 1rem;
+  }
+  h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
+  h2 { font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.6; }
+  #status { margin-top: 0; opacity: 0.7; font-variant-numeric: tabular-nums; }
+  form { display: flex; gap: 0.5rem; align-items: end; margin: 1.5rem 0; }
+  label { display: grid; gap: 0.25rem; font-size: 0.875rem; }
+  input, button { font: inherit; padding: 0.4rem 0.6rem; }
+  input { width: 9rem; }
+  section { border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+  dt { font-size: 0.875rem; opacity: 0.6; margin-top: 0.75rem; }
+  dd { margin: 0; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+
+<h1>ЧГК questions</h1>
+<p id="status">Checking for the dataset…</p>
+
+<form id="lookup">
+  <label>Question id <input id="id" type="number" min="1" required></label>
+  <button disabled>Look up</button>
+</form>
+
+<article id="result"></article>
+
+<script type="module">
+// There is no server. The page downloads the whole dataset from Hugging Face
+// once, keeps it in this browser's storage, and DuckDB queries it right here.
+import * as duckdb from "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.32.0/+esm";
+
+const REPOSITORY = "rspcunningham/shgk";
+const FILENAME = "questions.parquet";
+
+const status = document.querySelector("#status");
+const form = document.querySelector("#lookup");
+const input = document.querySelector("#id");
+const button = form.querySelector("button");
+const result = document.querySelector("#result");
+
+const megabytes = (bytes) => Math.round(bytes / 1e6).toLocaleString();
+
+async function download(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Hugging Face answered ${response.status}`);
+  const total = megabytes(response.headers.get("Content-Length"));
+  let received = 0;
+  const counted = new TransformStream({
+    transform(chunk, controller) {
+      received += chunk.length;
+      status.textContent =
+        `Downloading the dataset, ${megabytes(received)} of ${total} MB. This happens once.`;
+      controller.enqueue(chunk);
+    },
+  });
+  return new Response(response.body.pipeThrough(counted), { headers: response.headers });
+}
+
+/** The published file, downloaded only if this browser lacks the current version. */
+async function dataset() {
+  const published = await fetch(`https://huggingface.co/api/datasets/${REPOSITORY}`);
+  if (!published.ok) throw new Error(`Hugging Face answered ${published.status}`);
+  const { sha } = await published.json();
+  const url = `https://huggingface.co/datasets/${REPOSITORY}/resolve/${sha}/${FILENAME}`;
+  const stored = await caches.open("shgk");
+  if (!(await stored.match(url))) {
+    for (const outdated of await stored.keys()) await stored.delete(outdated);
+    await stored.put(url, await download(url));
+  }
+  return (await stored.match(url)).blob();
+}
+
+async function connect(file) {
+  const bundle = await duckdb.selectBundle(duckdb.getJsDelivrBundles());
+  // A worker must be loaded from the page's own origin, so the script on the
+  // CDN is wrapped in one made here.
+  const script = new Blob([`importScripts("${bundle.mainWorker}");`], { type: "text/javascript" });
+  const url = URL.createObjectURL(script);
+  const database = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), new Worker(url));
+  await database.instantiate(bundle.mainModule, bundle.pthreadWorker);
+  URL.revokeObjectURL(url);
+  // DuckDB reads the parts of the stored file each query needs; the file is
+  // never held in memory whole.
+  await database.registerFileHandle(
+    FILENAME, file, duckdb.DuckDBDataProtocol.BROWSER_FILEREADER, true,
+  );
+  const connection = await database.connect();
+  await connection.query(`CREATE VIEW questions AS SELECT * FROM read_parquet('${FILENAME}')`);
+  return connection;
+}
+
+function section(title, fields) {
+  const present = fields.filter(([, value]) => value !== null);
+  if (!present.length) return null;
+  const element = document.createElement("section");
+  element.append(Object.assign(document.createElement("h2"), { textContent: title }));
+  const list = element.appendChild(document.createElement("dl"));
+  for (const [name, value] of present) {
+    list.append(
+      Object.assign(document.createElement("dt"), { textContent: name }),
+      Object.assign(document.createElement("dd"), { textContent: String(value) }),
+    );
+  }
+  return element;
+}
+
+function show(row) {
+  const played = row.playings === null ? null
+    : row.solve_rate === null ? `${row.playings} playings, team count unknown`
+    : `${(row.solve_rate * 100).toFixed(1)}% of about ${row.total_teams} teams, over ${row.playings} playings`;
+  result.replaceChildren(...[
+    section("Russian", [
+      ["Question", row.question],
+      ["Answer", row.answer],
+      ["Explanation", row.explanation],
+      ["Also accepted", row.acceptance_criteria],
+    ]),
+    section("English", [
+      ["Question", row.question_en],
+      ["Answer", row.answer_en],
+      ["Explanation", row.explanation_en],
+      ["Also accepted", row.acceptance_criteria_en],
+    ]),
+    section("About", [
+      ["Translation", row.translation_status],
+      ["Translation notes", row.translation_notes],
+      ["Answered correctly", played],
+      ["Package", row.package_id],
+    ]),
+  ].filter(Boolean));
+}
+
+try {
+  const file = await dataset();
+  status.textContent = "Starting DuckDB…";
+  const connection = await connect(file);
+  const counted = await connection.query("SELECT count(*)::INTEGER AS questions FROM questions");
+  const total = counted.toArray()[0].questions.toLocaleString();
+  const find = await connection.prepare(
+    "SELECT * EXCLUDE (embedding) FROM questions WHERE id = ?",
+  );
+
+  async function lookUp(id) {
+    button.disabled = true;
+    const started = performance.now();
+    try {
+      const [row] = (await find.query(id)).toArray();
+      const took = `${Math.round(performance.now() - started)} ms`;
+      if (row) {
+        show(row.toJSON());
+        status.textContent = `Question ${id} of ${total}, found in ${took}`;
+      } else {
+        result.replaceChildren();
+        status.textContent = `There is no question ${id} (checked in ${took})`;
+      }
+    } catch (error) {
+      status.textContent = `Lookup failed: ${error.message}`;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  // The address carries the question, so a link to one opens it.
+  function lookUpFromAddress() {
+    const id = Number(location.hash.slice(1));
+    if (Number.isInteger(id) && id > 0) {
+      input.value = id;
+      lookUp(id);
+    }
+  }
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (location.hash === `#${input.value}`) lookUpFromAddress();
+    else location.hash = input.value;
+  });
+  addEventListener("hashchange", lookUpFromAddress);
+
+  status.textContent = `${total} questions, stored in this browser. Enter an id to look one up.`;
+  button.disabled = false;
+  lookUpFromAddress();
+} catch (error) {
+  status.textContent = `Could not open the dataset: ${error.message}`;
+}
+</script>
+</body>
+</html>
