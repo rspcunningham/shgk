@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shgk"
+version = "0.2.0"
+description = "Translate and publish a frozen corpus of Russian What? Where? When? questions"
+requires-python = ">=3.13"
+dependencies = [
+    "duckdb>=2.0.1",
+    "huggingface-hub>=2.7.0",
+    "openai>=2,<3",
+    "openai-agents>=0.20,<0.21",
+    "python-dotenv>=1.2.4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+    "ty>=1.4.0",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+src = ["src", "tests"]
+line-length = 100
+
+[tool.ruff.lint]
+# F catches undefined names, which is how a missing import gets through when the
+# tests exercise a stand-in rather than the real object.
+select = ["E", "F", "I", "UP", "B"]
