@@ -55,5 +55,8 @@ then queries that stored file, so every later query and every later visit is
 local. When a new version of the dataset is published, the next visit downloads
 it and discards the old one.
 
+The page is published at <https://rspcunningham.github.io/shgk/>. A push to
+`master` that changes `web/` republishes it.
+
 For now the page looks up one question by its id; `#123` in the address opens
 question 123.
