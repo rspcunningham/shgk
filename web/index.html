@@ -347,41 +347,71 @@ async function drawMap() {
     ];
   }
 
-  canvas.addEventListener("wheel", (event) => {
-    event.preventDefault();
-    // What is under the pointer stays under it.
-    const before = mapped(event.offsetX, event.offsetY);
-    view.zoom = Math.min(200, Math.max(0.8, view.zoom * Math.exp(-event.deltaY * 0.002)));
-    const after = mapped(event.offsetX, event.offsetY);
+  /** Moves the map so that what was at one place on the canvas is at another, and zooms it by so much. */
+  function move(from, to, by = 1) {
+    const before = mapped(from.left, from.top);
+    view.zoom = Math.min(200, Math.max(0.8, view.zoom * by));
+    const after = mapped(to.left, to.top);
     view.x += before[0] - after[0];
     view.y += before[1] - after[1];
     draw();
+  }
+  /** Where on the canvas a pointer is, in CSS pixels from its corner. */
+  function at(event) {
+    const box = canvas.getBoundingClientRect();
+    return { left: event.clientX - box.left, top: event.clientY - box.top };
+  }
+
+  canvas.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    // What is under the pointer stays under it.
+    const pointer = at(event);
+    move(pointer, pointer, Math.exp(-event.deltaY * 0.002));
   }, { passive: false });
 
-  let held = null;
+  // The mouse and each finger are pointers. One down drags the map; two pinch it,
+  // and what is under the fingers stays under them.
+  const down = new Map();
+  let moved = false;
+  /** The middle of the pointers that are down, and how far apart two of them are. */
+  function grip() {
+    const all = [...down.values()];
+    return {
+      left: all.reduce((sum, one) => sum + one.left, 0) / all.length,
+      top: all.reduce((sum, one) => sum + one.top, 0) / all.length,
+      spread: all.length > 1 ? Math.hypot(all[0].left - all[1].left, all[0].top - all[1].top) : 0,
+    };
+  }
   canvas.addEventListener("pointerdown", (event) => {
     canvas.setPointerCapture(event.pointerId);
-    held = { left: event.offsetX, top: event.offsetY, moved: false };
+    down.set(event.pointerId, at(event));
+    // A second finger makes it a pinch, which is never a click.
+    if (down.size > 1) moved = true;
   });
   canvas.addEventListener("pointermove", (event) => {
-    if (!held) return;
-    const from = mapped(held.left, held.top);
-    const to = mapped(event.offsetX, event.offsetY);
-    if (Math.hypot(event.offsetX - held.left, event.offsetY - held.top) > 3) held.moved = true;
-    if (!held.moved) return;
-    view.x += from[0] - to[0];
-    view.y += from[1] - to[1];
-    held.left = event.offsetX;
-    held.top = event.offsetY;
-    draw();
+    const was = down.get(event.pointerId);
+    if (!was) return;
+    const now = at(event);
+    // A pointer that has barely moved since it went down may yet be a click.
+    if (!moved && Math.hypot(now.left - was.left, now.top - was.top) <= 3) return;
+    moved = true;
+    const before = grip();
+    down.set(event.pointerId, now);
+    const after = grip();
+    move(before, after, before.spread && after.spread ? after.spread / before.spread : 1);
+  });
+  canvas.addEventListener("pointercancel", (event) => {
+    down.delete(event.pointerId);
+    if (!down.size) moved = false;
   });
   canvas.addEventListener("pointerup", async (event) => {
-    const clicked = held && !held.moved;
-    held = null;
+    const clicked = down.delete(event.pointerId) && !down.size && !moved;
+    if (!down.size) moved = false;
     if (!clicked || !complete) return;
     // A click picks the nearest question that is showing, if one is within reach,
     // and says what it is under the map; its record is a link away.
-    const [x, y] = mapped(event.offsetX, event.offsetY);
+    const spot = at(event);
+    const [x, y] = mapped(spot.left, spot.top);
     const reach = (mapped(8, 0)[0] - mapped(0, 0)[0]) ** 2;
     let nearest = -1;
     let least = reach;
