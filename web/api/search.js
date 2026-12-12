@@ -1,5 +1,5 @@
-// The one thing here that runs on a server: it holds the OpenRouter key, which
-// a page cannot. Given words, it asks a model which concepts match them and
+// The map's search. It runs on a server because it holds the OpenRouter key,
+// which a page cannot. Given words, it asks a model which concepts match them and
 // answers with their numbers. analysis/plot.py asks the same question the same way.
 //
 //     GET /api/search?q=sports  ->  {"concepts": [22, 65, ...]}
