@@ -69,6 +69,7 @@
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   fieldset { display: flex; flex-wrap: wrap; gap: 0 1.25rem; border: 0; padding: 0; margin: 0; font-size: 0.875rem; }
   fieldset label { display: flex; align-items: center; gap: 0.4rem; }
+  fieldset label:has(:disabled) { opacity: 0.5; }
   input[type=radio] { accent-color: var(--accent); }
 
   dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.6rem 1.25rem; margin: 0; }
@@ -125,7 +126,7 @@
       <label class="label" for="id">Question id</label>
       <div class="row">
         <input id="id" type="number" min="1" required>
-        <button disabled>Look up</button>
+        <button>Look up</button>
       </div>
     </form>
     <dl id="facts" class="of-questions"></dl>
@@ -139,7 +140,7 @@
       </div>
       <fieldset>
         <label><input type="radio" name="shown" value="all" checked> All</label>
-        <label><input type="radio" name="shown" value="translated"> Translation available</label>
+        <label><input type="radio" name="shown" value="translated" disabled> Translation available</label>
       </fieldset>
     </form>
     <dl id="matches" class="of-map"></dl>
@@ -156,14 +157,10 @@
 </div>
 
 <script type="module">
-// The page downloads the whole dataset from Hugging Face once, keeps it in this
-// browser's storage, and DuckDB queries it right here. The one thing a server
-// does is the map's search, in api/search.js.
-import * as duckdb from "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.32.0/+esm";
-
-const REPOSITORY = "rspcunningham/shgk";
-const FILENAME = "questions.parquet";
-
+// The page keeps none of the dataset. A question is fetched when it is asked
+// for: api/question.js reads it out of the published file on Hugging Face. The
+// map is drawn from a file beside the page as it arrives, and its search asks
+// api/search.js which concepts match.
 const status = document.querySelector("#status");
 const form = document.querySelector("#lookup");
 const input = document.querySelector("#id");
@@ -172,63 +169,24 @@ const result = document.querySelector("#result");
 const facts = document.querySelector("#facts");
 const notes = document.querySelector("#notes");
 
-const megabytes = (bytes) => Math.round(bytes / 1e6).toLocaleString();
+// The status line says how many questions there are, unless there is news.
+let total = status.textContent;
+const say = (news = total) => { status.textContent = news; };
 
-async function download(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Hugging Face answered ${response.status}`);
-  const total = megabytes(response.headers.get("Content-Length"));
-  let received = 0;
-  const counted = new TransformStream({
-    transform(chunk, controller) {
-      received += chunk.length;
-      status.textContent = `Downloading ${megabytes(received)} of ${total} MB`;
-      controller.enqueue(chunk);
-    },
-  });
-  return new Response(response.body.pipeThrough(counted), { headers: response.headers });
+/** What a function in api/ answers. They answer in JSON, even to say what went wrong. */
+async function ask(address) {
+  const response = await fetch(address);
+  const answer = await response.json().catch(() => null);
+  if (answer === null) throw new Error(`the server answered ${response.status}`);
+  return { answer, status: response.status };
 }
 
-/** The published file, downloaded only if this browser lacks the current version. */
-async function dataset() {
-  const published = await fetch(`https://huggingface.co/api/datasets/${REPOSITORY}?blobs=true`);
-  if (!published.ok) throw new Error(`Hugging Face answered ${published.status}`);
-  const { sha, siblings } = await published.json();
-  const { lfs } = siblings.find((file) => file.rfilename === FILENAME);
-  // The stored copy is named by the hash of its contents, so a commit that
-  // leaves the data alone, such as an edit to the dataset card, costs no download.
-  const name = `${FILENAME}?sha256=${lfs.sha256}`;
-  const stored = await caches.open("shgk");
-  if (!(await stored.match(name))) {
-    for (const outdated of await stored.keys()) await stored.delete(outdated);
-    const url = `https://huggingface.co/datasets/${REPOSITORY}/resolve/${sha}/${FILENAME}`;
-    await stored.put(name, await download(url));
-  }
-  return (await stored.match(name)).blob();
-}
-
-async function connect(file) {
-  const bundle = await duckdb.selectBundle(duckdb.getJsDelivrBundles());
-  // A worker must be loaded from the page's own origin, so the script on the
-  // CDN is wrapped in one made here.
-  const script = new Blob([`importScripts("${bundle.mainWorker}");`], { type: "text/javascript" });
-  const url = URL.createObjectURL(script);
-  const database = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), new Worker(url));
-  await database.instantiate(bundle.mainModule, bundle.pthreadWorker);
-  URL.revokeObjectURL(url);
-  // DuckDB reads the parts of the stored file each query needs; the file is
-  // never held in memory whole.
-  await database.registerFileHandle(
-    FILENAME, file, duckdb.DuckDBDataProtocol.BROWSER_FILEREADER, true,
-  );
-  for (const name of ["coordinates.parquet", "activations.parquet"]) {
-    const response = await fetch(`data/${name}`);
-    if (!response.ok) throw new Error(`${name} answered ${response.status}`);
-    await database.registerFileBuffer(name, new Uint8Array(await response.arrayBuffer()));
-  }
-  const connection = await database.connect();
-  await connection.query(`CREATE VIEW questions AS SELECT * FROM read_parquet('${FILENAME}')`);
-  return connection;
+/** The question with an id, or nothing if there is none. */
+async function read(id) {
+  const { answer, status } = await ask(`api/question?id=${id}`);
+  if (status === 404) return null;
+  if (status !== 200) throw new Error(answer.error);
+  return answer;
 }
 
 const BACKGROUND = [0.56, 0.64, 0.75, 0.22];
@@ -250,31 +208,52 @@ const FRAGMENT = `
   void main() { gl_FragColor = vec4(colour.rgb * colour.a, colour.a); }`;
 
 /**
- * Draw every question as a point, and let the map be dragged, zoomed and clicked.
- * `read` gives the question with an id.
+ * Draw every question as a point, as its place arrives, and let the map be
+ * dragged, zoomed, clicked and searched.
  */
-async function drawMap(connection, read) {
-  const named = await fetch("data/concepts.json");
-  if (!named.ok) throw new Error(`concepts.json answered ${named.status}`);
-  const concepts = new Map((await named.json()).map((concept) => [concept.id, concept]));
-  // Points are numbered in id order, and everything about one is found by its number.
-  await connection.query(`
-    CREATE TABLE points AS
-    SELECT (row_number() OVER (ORDER BY id) - 1)::INTEGER AS point, id::INTEGER AS id, x, y,
-           (translation_status IN ('translated', 'adapted'))::FLOAT AS translated
-    FROM read_parquet('coordinates.parquet') JOIN questions USING (id)`);
-  await connection.query(`
-    CREATE TABLE active AS
-    SELECT point, concept FROM (
-      SELECT point, unnest(concepts) AS concept, unnest(strengths) AS strength
-      FROM read_parquet('activations.parquet') JOIN points USING (id)
-    ) WHERE strength > 0`);
-  const table = await connection.query("SELECT id, x, y, translated FROM points ORDER BY point");
-  const [ids, xs, ys, translated] = ["id", "x", "y", "translated"].map(
-    (name) => table.getChild(name).toArray(),
-  );
-  const count = ids.length;
+async function drawMap() {
+  // Asked for first, because working it out can take the server a few seconds.
+  // Without it the map is whole all the same; only its filter stays off.
+  const flags = fetch("api/translated")
+    .then(async (response) => (response.ok ? new Uint8Array(await response.arrayBuffer()) : null))
+    .catch(() => null);
+
+  // coordinates.bin says how many questions there are, then where each is as
+  // x and y, then each one's id. Points are numbered in that order, which is id
+  // order, and everything about one is found by its number.
+  const response = await fetch("data/coordinates.bin");
+  if (!response.ok) throw new Error(`coordinates.bin answered ${response.status}`);
+  const arriving = response.body.getReader();
+  let spare = new Uint8Array(0);
+  /** Fill an array of bytes from the file, saying after each piece how many are in. */
+  async function take(bytes, arrived = () => {}) {
+    for (let filled = 0; filled < bytes.length; arrived(filled)) {
+      if (!spare.length) {
+        const { done, value } = await arriving.read();
+        if (done) throw new Error("coordinates.bin is cut short");
+        spare = value;
+      }
+      const piece = spare.subarray(0, bytes.length - filled);
+      bytes.set(piece, filled);
+      filled += piece.length;
+      spare = spare.subarray(piece.length);
+    }
+  }
+  const head = new Uint8Array(4);
+  await take(head);
+  const count = new Uint32Array(head.buffer)[0];
+  const rest = new Uint8Array(count * 12);
+  const places = new Float32Array(rest.buffer, 0, count * 2);
+  const ids = new Int32Array(rest.buffer, count * 8, count);
+  const translated = new Float32Array(count);
   const matched = new Float32Array(count);
+  // How many points have a place so far, and whether the ids are in as well.
+  let placed = 0;
+  let complete = false;
+
+  const quiet = status.textContent === total;
+  total = `${count.toLocaleString()} questions`;
+  if (quiet) say();
 
   const canvas = document.querySelector("canvas");
   const marker = document.querySelector("#marker");
@@ -302,13 +281,13 @@ async function drawMap(connection, read) {
     gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
     return buffer;
   }
-  const places = new Float32Array(count * 2);
-  for (let point = 0; point < count; point++) {
-    places[point * 2] = xs[point];
-    places[point * 2 + 1] = ys[point];
+  /** Give the graphics card an attribute's values again, from one of them on. */
+  function update(buffer, values, from = 0, to = values.length) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, from * 4, values.subarray(from, to));
   }
-  attribute("place", places, 2);
-  attribute("translated", translated, 1);
+  const placeBuffer = attribute("place", places, 2);
+  const translatedBuffer = attribute("translated", translated, 1);
   const matchedBuffer = attribute("matched", matched, 1);
   const uniform = (name) => gl.getUniformLocation(program, name);
 
@@ -348,12 +327,12 @@ async function drawMap(connection, read) {
         const [red, green, blue, alpha] = colour;
         gl.uniform4f(uniform("colour"), red, green, blue, view.onlyTranslated ? 0.8 : alpha);
         gl.uniform1f(uniform("size"), size * larger);
-        gl.drawArrays(gl.POINTS, 0, count);
+        gl.drawArrays(gl.POINTS, 0, placed);
       }
       if (picked >= 0) {
         const [across, up] = scale();
-        marker.style.left = `${((xs[picked] - view.x) * across + 1) * 50}%`;
-        marker.style.top = `${(1 - (ys[picked] - view.y) * up) * 50}%`;
+        marker.style.left = `${((places[picked * 2] - view.x) * across + 1) * 50}%`;
+        marker.style.top = `${(1 - (places[picked * 2 + 1] - view.y) * up) * 50}%`;
       }
     });
   }
@@ -399,7 +378,7 @@ async function drawMap(connection, read) {
   canvas.addEventListener("pointerup", async (event) => {
     const clicked = held && !held.moved;
     held = null;
-    if (!clicked) return;
+    if (!clicked || !complete) return;
     // A click picks the nearest question that is showing, if one is within reach,
     // and says what it is under the map; its record is a link away.
     const [x, y] = mapped(event.offsetX, event.offsetY);
@@ -408,15 +387,20 @@ async function drawMap(connection, read) {
     let least = reach;
     for (let point = 0; point < count; point++) {
       if (view.onlyTranslated && !translated[point]) continue;
-      const distance = (xs[point] - x) ** 2 + (ys[point] - y) ** 2;
+      const distance = (places[point * 2] - x) ** 2 + (places[point * 2 + 1] - y) ** 2;
       if (distance < least) [nearest, least] = [point, distance];
     }
     if (nearest < 0) return;
     picked = nearest;
     marker.hidden = false;
     draw();
-    const row = await read(ids[nearest]);
-    if (picked !== nearest) return;
+    let row;
+    try {
+      row = await read(ids[nearest]);
+    } catch (error) {
+      if (picked === nearest) say(`Lookup failed: ${error.message}`);
+    }
+    if (picked !== nearest || !row) return;
     const rate = row.solve_rate === null ? [] : [`solve rate ${(row.solve_rate * 100).toFixed(1)}%`];
     const line = element("p", { className: "about" });
     const facts = line.appendChild(element("span"));
@@ -433,6 +417,32 @@ async function drawMap(connection, read) {
     }));
   });
 
+  // A search needs the names of the concepts and which of them each question
+  // has. Both are fetched when the first search is made, while the server is
+  // choosing concepts, and kept. activations.bin holds the same number of
+  // concepts for every question, with EMPTY where a question has fewer.
+  const EMPTY = 0xffff;
+  let needed;
+  const fetched = async (name) => {
+    const response = await fetch(`data/${name}`);
+    if (!response.ok) throw new Error(`${name} answered ${response.status}`);
+    return response;
+  };
+  const dictionary = () => needed ??= Promise.all([
+    fetched("concepts.json").then(async (response) => new Map(
+      (await response.json()).map((concept) => [concept.id, concept]),
+    )),
+    fetched("activations.bin").then(async (response) => new Uint16Array(await response.arrayBuffer())),
+  ]).catch((error) => {
+    needed = undefined;
+    throw error;
+  });
+  async function matching(query) {
+    const { answer, status } = await ask(`api/search?q=${encodeURIComponent(query)}`);
+    if (status !== 200) throw new Error(answer.error);
+    return answer.concepts.map(Number).filter(Number.isInteger);
+  }
+
   const form = document.querySelector("#search");
   const button = form.querySelector("button");
   form.addEventListener("change", () => {
@@ -443,21 +453,20 @@ async function drawMap(connection, read) {
     event.preventDefault();
     const query = document.querySelector("#query").value.trim();
     button.disabled = true;
-    status.textContent = "Searching…";
+    say("Searching…");
     try {
-      const response = await fetch(`api/search?q=${encodeURIComponent(query)}`);
-      const answer = await response.json();
-      if (!response.ok) throw new Error(answer.error);
-      const numbers = answer.concepts.map(Number).filter(Number.isInteger);
-      const found = numbers.length
-        ? (await connection.query(
-            `SELECT DISTINCT point FROM active WHERE concept IN (${numbers.join(",")})`,
-          )).getChild("point").toArray()
-        : [];
-      matched.fill(0);
-      for (const point of found) matched[point] = 1;
-      gl.bindBuffer(gl.ARRAY_BUFFER, matchedBuffer);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, matched);
+      const [numbers, [concepts, active]] = await Promise.all([matching(query), dictionary()]);
+      const wanted = new Uint8Array(EMPTY + 1);
+      for (const number of numbers) wanted[number] = 1;
+      const each = active.length / count;
+      let found = 0;
+      for (let point = 0; point < count; point++) {
+        let has = 0;
+        for (let slot = point * each; slot < (point + 1) * each; slot++) has |= wanted[active[slot]];
+        matched[point] = has;
+        found += has;
+      }
+      update(matchedBuffer, matched);
       draw();
       // The concepts that matched, largest first, each with how many questions have it.
       const largest = numbers.map((number) => concepts.get(number)).filter(Boolean)
@@ -465,15 +474,34 @@ async function drawMap(connection, read) {
       document.querySelector("#matches").replaceChildren(...listed(
         largest.map((concept) => [concept.name, concept.questions.toLocaleString()]),
       ));
-      status.textContent = `${found.length.toLocaleString()} match “${query}”`;
+      say(`${found.toLocaleString()} match “${query}”`);
     } catch (error) {
-      status.textContent = `Search failed: ${error.message}`;
+      say(`Search failed: ${error.message}`);
     } finally {
       button.disabled = false;
     }
   });
   button.disabled = false;
-  draw();
+
+  // The places come first in the file, so the map fills in while the ids follow.
+  let sent = 0;
+  await take(rest, (filled) => {
+    const whole = Math.min(filled >> 2, places.length);
+    if (whole === sent) return;
+    update(placeBuffer, places, sent, whole);
+    sent = whole;
+    placed = sent >> 1;
+    draw();
+  });
+  complete = true;
+
+  const bits = await flags;
+  if (!bits) return;
+  for (let point = 0; point < count; point++) {
+    translated[point] = (bits[ids[point] >> 3] >> (ids[point] & 7)) & 1;
+  }
+  update(translatedBuffer, translated);
+  form.querySelector("[value=translated]").disabled = false;
 }
 
 const element = (tag, properties) => Object.assign(document.createElement(tag), properties);
@@ -522,65 +550,58 @@ function show(row) {
   ].filter(Boolean));
 }
 
-try {
-  const file = await dataset();
-  status.textContent = "Loading…";
-  const connection = await connect(file);
-  const counted = await connection.query("SELECT count(*)::INTEGER AS questions FROM questions");
-  const ready = `${counted.toArray()[0].questions.toLocaleString()} questions`;
-  const find = await connection.prepare(
-    "SELECT * EXCLUDE (embedding) FROM questions WHERE id = ?",
-  );
-
-  const read = async (id) => (await find.query(id)).toArray()[0]?.toJSON();
-
-  async function lookUp(id) {
-    button.disabled = true;
-    try {
-      const row = await read(id);
-      if (row) {
-        show(row);
-        status.textContent = ready;
-      } else {
-        result.replaceChildren();
-        facts.replaceChildren();
-        notes.textContent = "";
-        status.textContent = `No question ${id}`;
-      }
-    } catch (error) {
-      status.textContent = `Lookup failed: ${error.message}`;
-    } finally {
-      button.disabled = false;
+// A question takes a moment to come, so only the one asked for last is shown.
+let asked = 0;
+async function lookUp(id) {
+  const turn = ++asked;
+  button.disabled = true;
+  say("Loading…");
+  let news;
+  try {
+    const row = await read(id);
+    if (turn !== asked) return;
+    if (row) {
+      show(row);
+    } else {
+      result.replaceChildren();
+      facts.replaceChildren();
+      notes.textContent = "";
+      news = `No question ${id}`;
     }
+  } catch (error) {
+    if (turn !== asked) return;
+    news = `Lookup failed: ${error.message}`;
   }
-
-  // The address carries the question, so a link to one opens it; #map is the map.
-  function lookUpFromAddress() {
-    const map = location.hash === "#map";
-    document.body.classList.toggle("map", map);
-    document.querySelector("#to-map").toggleAttribute("aria-current", map);
-    document.querySelector("#to-questions").toggleAttribute("aria-current", !map);
-    const id = Number(location.hash.slice(1));
-    if (Number.isInteger(id) && id > 0) {
-      input.value = id;
-      lookUp(id);
-    }
-  }
-
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (location.hash === `#${input.value}`) lookUpFromAddress();
-    else location.hash = input.value;
-  });
-  addEventListener("hashchange", lookUpFromAddress);
-
-  status.textContent = ready;
+  say(news);
   button.disabled = false;
-  lookUpFromAddress();
-  await drawMap(connection, read);
-} catch (error) {
-  status.textContent = `Could not open the dataset: ${error.message}`;
 }
+
+// The address carries the question, so a link to one opens it; #map is the map.
+function lookUpFromAddress() {
+  const map = location.hash === "#map";
+  document.body.classList.toggle("map", map);
+  document.querySelector("#to-map").toggleAttribute("aria-current", map);
+  document.querySelector("#to-questions").toggleAttribute("aria-current", !map);
+  const id = Number(location.hash.slice(1));
+  if (Number.isInteger(id) && id > 0) {
+    input.value = id;
+    lookUp(id);
+  }
+}
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (location.hash === `#${input.value}`) lookUpFromAddress();
+  else location.hash = input.value;
+});
+addEventListener("hashchange", lookUpFromAddress);
+lookUpFromAddress();
+
+// Without the map a question can still be looked up, so the page goes on saying why there is none.
+drawMap().catch((error) => {
+  total = `Could not load the map: ${error.message}`;
+  say();
+});
 </script>
 </body>
 </html>

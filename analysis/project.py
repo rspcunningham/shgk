@@ -10,7 +10,6 @@ far-apart regions.
 from __future__ import annotations
 
 import numpy as np
-import pyarrow as pa
 import umap
 
 from shgk_analysis import corpus, outputs, sae
@@ -38,17 +37,9 @@ def main() -> int:
     points -= (points.max(0) + points.min(0)) / 2
     points /= np.abs(points).max()
 
-    outputs.write_table(
-        outputs.COORDINATES,
-        pa.table(
-            {
-                "id": corpus.columns("id").column("id"),
-                "x": points[:, 0].astype(np.float32),
-                "y": points[:, 1].astype(np.float32),
-            }
-        ),
-    )
+    outputs.write_coordinates(corpus.columns("id").column("id"), points)
     print(outputs.COORDINATES)
+    print(outputs.PAGE_COORDINATES)
     return 0
 
 

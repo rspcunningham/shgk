@@ -9,7 +9,6 @@ renumbers them, so label.py and project.py must be run again after it.
 from __future__ import annotations
 
 import numpy as np
-import pyarrow as pa
 
 from shgk_analysis import corpus, outputs, sae
 
@@ -18,10 +17,6 @@ CONCEPTS = 1024
 # How many concepts describe one question.
 ACTIVE = 8
 EPOCHS = 30
-
-
-def fixed_lists(matrix: np.ndarray) -> pa.FixedSizeListArray:
-    return pa.FixedSizeListArray.from_arrays(pa.array(matrix.reshape(-1)), matrix.shape[1])
 
 
 def main() -> int:
@@ -40,19 +35,11 @@ def main() -> int:
     dictionary.save(outputs.DICTIONARY)
 
     concepts, strengths = sae.activations(dictionary, embeddings, active=ACTIVE)
-    outputs.write_table(
-        outputs.ACTIVATIONS,
-        pa.table(
-            {
-                "id": corpus.columns("id").column("id"),
-                "concepts": fixed_lists(concepts.astype(np.uint16)),
-                "strengths": fixed_lists(strengths.astype(np.float32)),
-            }
-        ),
-    )
+    outputs.write_activations(corpus.columns("id").column("id"), concepts, strengths)
     used = len(np.unique(concepts[strengths > 0]))
     print(f"{used} of {CONCEPTS} concepts in use")
     print(outputs.ACTIVATIONS)
+    print(outputs.PAGE_ACTIVATIONS)
     return 0
 
 
