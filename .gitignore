@@ -11,3 +11,4 @@ runs/
 *.egg-info/
 .coverage
 .vercel
+node_modules/
