@@ -46,21 +46,27 @@ script; `plot.py` writes `data/map.png`.
 
 ## Web
 
-`web/index.html` is the whole page. It downloads the dataset into the browser
-once and queries it there with DuckDB. Its second tab is the map: type words
-and the questions with matching concepts light up. `web/api/search.js` is the
-one thing that runs on a server; it asks a model on OpenRouter which concepts
-match, so that the key stays off the page.
+`web/index.html` is the whole page, and it keeps none of the dataset. A question
+is fetched when it is asked for: `web/api/question.js` reads it out of the
+published file where it lies on Hugging Face, about 1 MB at a time. The second
+tab is the map, drawn from `web/data/coordinates.bin` as it arrives: type words
+and the questions with matching concepts light up. `web/api/search.js` asks a
+model on OpenRouter which concepts match, so that the key stays off the page,
+and `web/api/translated.js` says which questions have an English version.
 
 Vercel hosts it, with `web` as the project's root directory and
 `OPENROUTER_API_KEY` in its environment. A push to `master` publishes it.
+Hugging Face limits how often one address may read from it, and Vercel's
+addresses are shared with other sites; with `HF_TOKEN` in the environment too,
+the reads count against that account instead.
 
 ```sh
-npx vercel dev      # the page and the search, at http://localhost:3000
-web/serve.sh        # the page alone, reloading on every change
+npm install --prefix web   # once
+npx vercel dev             # the page and its functions, at http://localhost:3000
+web/serve.sh               # the page alone, reloading on every change: the map, but no lookups or search
 ```
 
-`vercel dev` reads the key from the shell's environment.
+`vercel dev` reads the keys from the shell's environment.
 
 ## Todo
 
