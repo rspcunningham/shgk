@@ -11,7 +11,7 @@ configs:
 # ЧГК questions
 
 380,188 questions from the Russian quiz game «Что? Где? Когда?» (What? Where?
-When?), collected from [gotquestions.online](https://gotquestions.online).
+When?).
 English translations are being added a few at a time.
 
 [Browse the questions](https://rspcunningham.github.io/shgk/) ·
