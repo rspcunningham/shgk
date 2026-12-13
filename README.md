@@ -4,7 +4,7 @@
 translated into English a few at a time.
 
 - Dataset: <https://huggingface.co/datasets/rspcunningham/shgk>
-- Explorer: <https://shgk-six.vercel.app>
+- Explorer: <https://shgk.rspcunningham.com>
 
 ## Todo
 
